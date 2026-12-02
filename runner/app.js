@@ -17,6 +17,10 @@ import {
   submitWin,
 } from '../shared/ranking-ui.js';
 
+// Games built on the pokeemerald-expansion ROM (archive team read from RAM, no preview fallback).
+const EXPANSION_GAMES = new Set(['dailysteven', 'dailycintia']);
+const isExpansionGame = (id) => EXPANSION_GAMES.has(id);
+
 const $ = (id) => document.getElementById(id);
 const app = document.querySelector('.app');
 const screen = $('screen');
@@ -167,7 +171,7 @@ let winSubmitPending = null;
 /** Publish win to shared ranking (UI lives in the launcher only). */
 async function publishWinIfNeeded(date, won) {
   if (!won || practiceSeed || !gameId) return;
-  if (gameId === 'dailysteven') {
+  if (isExpansionGame(gameId)) {
     if (date !== today() || (loadInstagramDeclined() && !loadInstagram())) return;
   }
   if (!(await rankingEnabled(gameId))) return;
@@ -175,7 +179,7 @@ async function publishWinIfNeeded(date, won) {
   winSubmitPending = date;
   try {
     const handle = await promptInstagramIfNeeded();
-    if (!handle || (gameId === 'dailysteven' && date !== today())) return;
+    if (!handle || (isExpansionGame(gameId) && date !== today())) return;
     await submitWin({
       gameId,
       playDate: date,
@@ -293,7 +297,7 @@ function watchGame() {
   try { status = readGame?.(); } catch { return; }
   if (!status) return;
   if (practiceSeed) {
-    if (gameId === 'dailysteven' && status.phase === PHASE.FINISHED) {
+    if (isExpansionGame(gameId) && status.phase === PHASE.FINISHED) {
       practiceSeed = null;
       const url = new URL(location.href);
       url.searchParams.delete('seed');
@@ -422,7 +426,7 @@ function archiveSpriteFallback() {
 }
 
 function renderArchiveTeam(party) {
-  const isSteven = gameId === 'dailysteven';
+  const isSteven = isExpansionGame(gameId);
   const legendaryIds = new Set(isSteven
     ? []
     : previewTeamForSeed(archiveSeed).filter((m) => m.legendary).map((m) => m.id));
@@ -505,7 +509,7 @@ async function showArchivePreview() {
   } catch (err) {
     if (requestId !== archiveRequest) return;
     console.error(err);
-    if (gameId === 'dailysteven') {
+    if (isExpansionGame(gameId)) {
       ui.archiveStatus.textContent = `No se pudo recuperar el equipo. ${err?.message || err}`;
       return;
     }
@@ -548,7 +552,7 @@ function fightArchiveTeam() {
 async function findArchiveSymbols() {
   const candidates = [];
   if (manifest?.archive?.symbols) candidates.push(new URL(manifest.archive.symbols, packBase));
-  if (gameId !== 'dailysteven') candidates.push(new URL(`./archive/${gameId}/symbols.json`, import.meta.url));
+  if (!isExpansionGame(gameId)) candidates.push(new URL(`./archive/${gameId}/symbols.json`, import.meta.url));
   for (const url of candidates) {
     try {
       const res = await fetch(url);
@@ -560,7 +564,7 @@ async function findArchiveSymbols() {
 
 async function initArchive() {
   if (!ui.archive) return;
-  const isSteven = gameId === 'dailysteven';
+  const isSteven = isExpansionGame(gameId);
   if (isSteven && manifest?.archive?.format !== STEVEN_ARCHIVE_FORMAT) return;
   try {
     const symbolsUrl = await findArchiveSymbols();

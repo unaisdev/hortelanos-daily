@@ -20,6 +20,7 @@ jobs:
           scripts/verify-protocol.sh games/dailygold
           scripts/verify-protocol.sh games/dailyred
           scripts/verify-protocol.sh games/dailysteven
+          scripts/verify-protocol.sh games/dailycintia
 
   build:
     needs: verify
