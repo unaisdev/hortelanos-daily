@@ -1,6 +1,6 @@
 {
   "name": "hortelanos-daily",
-  "version": "2.5.4",
+  "version": "2.5.5",
   "private": true,
   "description": "Hortelano's Daily \u2014 launcher de play-daily (Gold, Red, \u2026)",
   "type": "module",
@@ -11,7 +11,7 @@
     "desktop:dev": "tauri dev --config src-tauri/tauri.debug.conf.json",
     "desktop:build": "tauri build",
     "desktop:build:debug": "tauri build --debug --config src-tauri/tauri.debug.conf.json",
-    "verify": "scripts/verify-protocol.sh games/dailygold && scripts/verify-protocol.sh games/dailyred && scripts/verify-protocol.sh games/dailysteven",
+    "verify": "scripts/verify-protocol.sh games/dailygold && scripts/verify-protocol.sh games/dailyred && scripts/verify-protocol.sh games/dailysteven && scripts/verify-protocol.sh games/dailycintia",
     "test:protocols": "node scripts/test-protocols.mjs",
     "test:stats": "node scripts/test-daily-stats.mjs",
     "test:ranking-seed": "node scripts/test-ranking-seed.mjs",

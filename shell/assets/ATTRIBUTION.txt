@@ -12,6 +12,9 @@ Trainer front pics under shell/assets/trainers/:
 - steven.png — Steven front pic from pret/pokeemerald
   (`graphics/trainers/front_pics/steven.png`, via the pokeemerald-expansion build of Daily Steven),
   scaled 2x.
+- cintia.png — Cynthia front pic from the Hall of Legends patch (amoi-builds/halloflegends,
+  `graphics/trainers/front_pics/hol_cynthia.png`, shipped in patches/hall-of-legends.patch of Daily Cintia;
+  individual sprite credit not verified), scaled 2x (nearest neighbour).
 
 Pokémon © Nintendo / Creatures / GAME FREAK.
 

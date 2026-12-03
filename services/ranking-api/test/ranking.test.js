@@ -69,7 +69,7 @@ test('Steven and Gold have separate boards with the existing submission rules', 
     const gold = { ...win, game_id: 'dailygold', seed: dailySeedFor('dailyoro:', date) };
     const steven = { ...win, game_id: 'dailysteven', seed: dailySeedFor('dailysteven:', date) };
     const [, health] = await call('/health');
-    assert.deepEqual(health.games.sort(), ['dailygold', 'dailyred', 'dailysteven']);
+    assert.deepEqual(health.games.sort(), ['dailycintia', 'dailygold', 'dailyred', 'dailysteven']);
     assert.equal((await call('/identity', { ...win, change_date: date }))[0], 201);
     assert.equal((await call('/win', gold))[0], 201);
     assert.deepEqual(await call('/win', { ...steven, seed: gold.seed }), [400, { error: 'seed_mismatch' }]);
@@ -109,6 +109,27 @@ test('Red has its own board and seed, separate from Gold and Steven', async () =
     assert.equal(stevenBoard.entries.length, 0);
     const [, allTimeRed] = await call('/ranking/all?game=dailyred');
     assert.deepEqual(allTimeRed.entries.map(entry => entry.instagram), ['red.player']);
+  } finally {
+    close();
+  }
+});
+
+test('Cintia has its own board and seed, separate from the other ROMs', async () => {
+  const { call, close } = createHarness();
+  try {
+    const date = new Date().toISOString().slice(0, 10);
+    const win = { play_date: date, instagram: 'cintia.player', device_id: 'cintia-device-0001' };
+    const cintia = { ...win, game_id: 'dailycintia', seed: dailySeedFor('dailycintia:', date) };
+    assert.equal((await call('/identity', { ...win, change_date: date }))[0], 201);
+    assert.deepEqual(await call('/win', { ...cintia, seed: dailySeedFor('dailysteven:', date) }), [400, { error: 'seed_mismatch' }]);
+    assert.deepEqual(await call('/win', { ...cintia, game_id: 'dailygold' }), [400, { error: 'seed_mismatch' }]);
+    assert.equal((await call('/win', cintia))[0], 201);
+    const [, cintiaBoard] = await call('/ranking?game=dailycintia&date=' + date);
+    const [, stevenBoard] = await call('/ranking?game=dailysteven&date=' + date);
+    assert.deepEqual(cintiaBoard.entries.map(entry => entry.instagram), ['cintia.player']);
+    assert.equal(stevenBoard.entries.length, 0);
+    const [, allTimeCintia] = await call('/ranking/all?game=dailycintia');
+    assert.deepEqual(allTimeCintia.entries.map(entry => entry.instagram), ['cintia.player']);
   } finally {
     close();
   }
