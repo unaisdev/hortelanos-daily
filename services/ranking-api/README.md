@@ -135,3 +135,22 @@ Instagram no ofrece una API pública estable para obtener la foto de cualquier @
 ```sh
 npx wrangler d1 execute hortelanos-daily-ranking --remote --command "SELECT instagram, COUNT(*) n FROM device_identities GROUP BY instagram HAVING n > 1"
 ```
+
+## Evento especial de Daily Cintia (insignia + aviso)
+
+Un día de cada 80 (`DAILYMAX_SPECIAL_ODDS` en la ROM) el rival no es CINTIA. Eso sale solo de la seed, así que el Worker
+lo calcula (`isSpecialDay` en `src/seed.js`): **una victoria de Daily Cintia en un día de evento = evento superado**.
+El cliente no manda nada extra, no hay nada que falsificar aparte de la propia victoria.
+
+- La tabla `event_clears` (migración `0005`) guarda quién lo superó, por dispositivo (el renombre conserva la insignia).
+- `/ranking`, `/ranking/all` y `/player/<@>` devuelven `badges: ["cintia-event"]`; el cliente pinta el icono de Arceus
+  (`shell/assets/badges/arceus.png`, `shared/badges.js`).
+- **Si cambias `DAILYMAX_SPECIAL_ODDS` en la ROM, cambia `CINTIA_SPECIAL_ODDS` en `src/seed.js`.**
+
+### Aviso a tu móvil (Discord)
+
+1. Discord: crea un servidor tuyo (gratis) → un canal → ⚙ Editar canal → Integraciones → Webhooks → Nuevo webhook → *Copiar URL*.
+2. `cd services/ranking-api && npx wrangler secret put EVENT_WEBHOOK` y pega la URL.
+3. Aplica la migración y despliega: `npm run db:migrate:remote && npm run deploy`.
+
+Sin `EVENT_WEBHOOK` todo funciona igual, solo que sin aviso. El mensaje incluye `@`, día y hora.

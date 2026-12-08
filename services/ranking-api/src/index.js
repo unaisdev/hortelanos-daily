@@ -5,7 +5,7 @@
  * Honest limit: clients report wins; we validate shape/seed/rate, not ROM proof.
  */
 
-import { ALLOWED_GAMES, expectedSeed } from './seed.js';
+import { ALLOWED_GAMES, expectedSeed, isSpecialDay } from './seed.js';
 import { computeStreaks } from './streaks.js';
 
 const MAX_BODY_BYTES = 2048;
@@ -123,6 +123,32 @@ function newId() {
   return crypto.randomUUID();
 }
 
+/** Badge ids the client knows how to draw (see shared/badges.js). */
+const BADGE_CINTIA_EVENT = 'cintia-event';
+
+/** handle → ['cintia-event', ...]. One query for a whole board; missing handles have no badges. */
+async function badgesFor(db, handles) {
+  const unique = [...new Set(handles.filter(Boolean))];
+  const map = new Map();
+  if (!unique.length) return map;
+  try {
+    const marks = unique.map((_, i) => `?${i + 1}`).join(',');
+    const { results } = await db
+      .prepare(
+        `SELECT DISTINCT i.instagram AS instagram
+         FROM event_clears e JOIN device_identities i ON i.device_id = e.device_id
+         WHERE i.instagram IN (${marks})`,
+      )
+      .bind(...unique)
+      .all();
+    for (const row of results || []) map.set(row.instagram, [BADGE_CINTIA_EVENT]);
+  } catch (err) {
+    // A badge must never break a ranking (e.g. migration not applied yet).
+    console.error('badges_failed', err);
+  }
+  return map;
+}
+
 async function listEntries(db, gameId, playDate) {
   const { results } = await db
     .prepare(
@@ -134,6 +160,7 @@ async function listEntries(db, gameId, playDate) {
     )
     .bind(gameId, playDate, MAX_ENTRIES)
     .all();
+  const badges = await badgesFor(db, (results || []).map((r) => r.instagram));
   return (results || []).map((row, index) => ({
     rank: index + 1,
     instagram: row.instagram,
@@ -141,6 +168,7 @@ async function listEntries(db, gameId, playDate) {
     won_at: row.won_at,
     alive_count: row.alive_count ?? null,
     turns: row.turns ?? null,
+    badges: badges.get(row.instagram) || [],
   }));
 }
 
@@ -375,7 +403,25 @@ async function handleIdentity(request, env) {
   }
 }
 
-async function handleWin(request, env) {
+/**
+ * Discord webhook ping ("who + when"). Optional: without the EVENT_WEBHOOK secret it does nothing.
+ * Runs after the response (ctx.waitUntil) and swallows every error.
+ */
+function notifyOwner(env, ctx, { instagram, gameId, playDate, wonAt }) {
+  const url = String(env.EVENT_WEBHOOK || '').trim();
+  if (!url) return;
+  const task = fetch(url, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({
+      content: `🌟 Evento especial superado en ${gameId}: @${instagram} (día ${playDate}, ${wonAt})`,
+      allowed_mentions: { parse: [] },
+    }),
+  }).catch((err) => console.error('notify_failed', err));
+  if (ctx?.waitUntil) ctx.waitUntil(task);
+}
+
+async function handleWin(request, env, ctx) {
   const ip = clientIp(request);
   if (!rateLimit(`post:${ip}`, RATE.postPerIp)) {
     return json({ error: 'rate_limited' }, 429, { 'cache-control': 'no-store' });
@@ -477,18 +523,40 @@ async function handleWin(request, env) {
     const wonAt = new Date().toISOString();
     const id = newId();
 
-    await env.DB.prepare(
+    const insertWin = env.DB.prepare(
       `INSERT INTO daily_wins
         (id, game_id, play_date, seed, instagram, device_id, won_at, alive_count, turns)
        VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, NULL, NULL)`,
-    )
-      .bind(id, gameId, playDate, seed, instagram, deviceId, wonAt)
-      .run();
+    ).bind(id, gameId, playDate, seed, instagram, deviceId, wonAt);
+
+    // A win on an event day (decided by the seed, never by the client) = event cleared.
+    const eventCleared = isSpecialDay(gameId, playDate);
+    if (eventCleared) {
+      await env.DB.batch([
+        insertWin,
+        env.DB.prepare(
+          `INSERT OR IGNORE INTO event_clears (device_id, game_id, play_date, cleared_at)
+           VALUES (?1, ?2, ?3, ?4)`,
+        ).bind(deviceId, gameId, playDate, wonAt),
+      ]);
+      // Tell the owner. Never blocks or fails the win; only reached on a brand-new win,
+      // so retries (the `already` branch above) cannot notify twice.
+      notifyOwner(env, ctx, { instagram, gameId, playDate, wonAt });
+    } else {
+      await insertWin.run();
+    }
 
     const entries = await listEntries(env.DB, gameId, playDate);
     const rank = entries.findIndex((e) => e.instagram === instagram) + 1;
     return json(
-      { ok: true, already: false, rank: rank || null, entries, count: entries.length },
+      {
+        ok: true,
+        already: false,
+        rank: rank || null,
+        entries,
+        count: entries.length,
+        event_cleared: eventCleared,
+      },
       201,
       { 'cache-control': 'no-store' },
     );
@@ -560,10 +628,12 @@ async function handleRankingAll(request, env) {
       byPlayer.get(w.instagram).push(w);
     }
     const today = utcToday();
+    const badges = await badgesFor(env.DB, (ranked || []).map((r) => r.instagram));
     const entries = (ranked || []).map((row, index) => ({
       rank: index + 1,
       instagram: row.instagram,
       display: `@${row.instagram}`,
+      badges: badges.get(row.instagram) || [],
       wins: row.wins,
       current_streak: streaksByGame(byPlayer.get(row.instagram) || [], today).current,
     }));
@@ -635,6 +705,7 @@ async function handlePlayer(request, env, rawHandle) {
       {
         instagram: handle,
         display: `@${handle}`,
+        badges: (await badgesFor(env.DB, [handle])).get(handle) || [],
         rank: Number(above?.n || 0) + 1,
         wins: mine.wins,
         current_streak: streaks.current,
@@ -758,7 +829,7 @@ async function handleAvatar(request, env, rawHandle) {
 }
 
 export default {
-  async fetch(request, env) {
+  async fetch(request, env, ctx) {
     if (request.method === 'OPTIONS') {
       return withCors(new Response(null, { status: 204 }), request, env);
     }
@@ -782,7 +853,7 @@ export default {
       } else if (request.method === 'POST' && url.pathname === '/identity') {
         response = await handleIdentity(request, env);
       } else if (request.method === 'POST' && url.pathname === '/win') {
-        response = await handleWin(request, env);
+        response = await handleWin(request, env, ctx);
       } else {
         response = json({ error: 'not_found' }, 404, { 'cache-control': 'no-store' });
       }

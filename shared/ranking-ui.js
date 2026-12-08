@@ -1,4 +1,5 @@
 import { autoFitText } from './fit-text.js';
+import { createBadges } from './badges.js';
 import {
   clearInstagram,
   fetchAllTimeRanking,
@@ -79,6 +80,8 @@ function appendRankingItems(ol, entries, highlight, ctx = {}) {
     name.textContent = entry.display || formatInstagram(handle);
     // `photo: true` layers the player's picture over the coloured initial (404 ⇒ initial stays).
     who.append(createAvatar(handle, { photo: true }), name);
+    const badges = createBadges(entry.badges);
+    if (badges) who.appendChild(badges);
     who.addEventListener('click', () => {
       void openPlayerModal(handle, { gameId: ctx.profileGameId || '' });
     });

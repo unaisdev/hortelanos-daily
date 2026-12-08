@@ -1,4 +1,5 @@
 import { autoFitText } from './fit-text.js';
+import { createBadges } from './badges.js';
 import { avatarUrl, fetchPlayer, formatInstagram, normalizeInstagram } from './ranking-client.js';
 import { isDesktop, openExternalUrl } from '../shell/desktop.js';
 
@@ -202,6 +203,8 @@ export async function openPlayerModal(handle, { gameId = '' } = {}) {
   rank.className = 'player-rank';
   rank.textContent = `🏆 #${p.rank} en el ranking`;
   hero.append(createAvatar(clean, { photo: true, size: 'lg' }), rank);
+  const heroBadges = createBadges(p.badges, { className: 'player-badges player-badges-lg' });
+  if (heroBadges) hero.appendChild(heroBadges);
   if (gameId) {
     const rom = document.createElement('p');
     rom.className = 'player-rom';
