@@ -4,11 +4,12 @@ import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 import { dailySeedFor } from '../../../shared/daily-seed.js';
 import worker from '../src/index.js';
+import { isSpecialDay } from '../src/seed.js';
 
 /** Runs the real Worker against in-memory SQLite (same queries as D1). */
-function createHarness() {
+function createHarness(extraEnv = {}) {
   const sqlite = new DatabaseSync(':memory:');
-  for (const file of ['0001_init.sql', '0002_identities.sql', '0003_profiles.sql', '0004_avatars.sql']) {
+  for (const file of ['0001_init.sql', '0002_identities.sql', '0003_profiles.sql', '0004_avatars.sql', '0005_event_clears.sql']) {
     sqlite.exec(readFileSync(new URL('../migrations/' + file, import.meta.url), 'utf8'));
   }
   const DB = {
@@ -49,7 +50,7 @@ function createHarness() {
       method: body ? 'POST' : 'GET',
       body: body ? JSON.stringify(body) : undefined,
       headers: { 'content-type': 'application/json', 'cf-connecting-ip': `192.0.2.${ip % 250}` },
-    }), { DB });
+    }), { DB, ...extraEnv });
     return [response.status, await response.json()];
   };
   // Raw response (for binary endpoints like /avatar/<handle>).
@@ -244,6 +245,86 @@ test('all-time board and profile are scoped to one ROM, with independent streaks
     assert.equal((await call('/player/beto?game=dailygold'))[0], 404, 'Beto never won Gold');
     assert.equal((await call('/ranking/all?game=dailymax'))[0], 400, 'unknown ROMs are rejected');
   } finally {
+    close();
+  }
+});
+
+test('isSpecialDay matches the ROM (DailyMax_SeedSpecialDay) and only applies to Cintia', () => {
+  const days = ['2027-01-01', '2027-03-19', '2027-04-25', '2027-05-05', '2027-05-12', '2027-08-17', '2027-10-14'];
+  for (const day of days) assert.equal(isSpecialDay('dailycintia', day), true, day);
+  assert.equal(isSpecialDay('dailycintia', '2027-01-02'), false);
+  assert.equal(isSpecialDay('dailygold', '2027-01-01'), false);
+  let count = 0;
+  for (let d = Date.UTC(2027, 0, 1); d < Date.UTC(2028, 0, 1); d += 86_400_000) {
+    if (isSpecialDay('dailycintia', new Date(d).toISOString().slice(0, 10))) count += 1;
+  }
+  assert.ok(count >= 1 && count <= 15, `~365/80 event days a year, got ${count}`);
+});
+
+test('winning Cintia on an event day gives the badge everywhere and pings the owner once', async () => {
+  const RealDate = Date;
+  const FIXED = RealDate.parse('2027-01-01T12:00:00Z');
+  globalThis.Date = class extends RealDate {
+    constructor(...args) { if (args.length) super(...args); else super(FIXED); }
+    static now() { return FIXED; }
+  };
+  const realFetch = globalThis.fetch;
+  const pings = [];
+  globalThis.fetch = async (url, init) => { pings.push({ url, body: JSON.parse(init.body) }); return new Response(null, { status: 204 }); };
+  const { call, close } = createHarness({ EVENT_WEBHOOK: 'https://discord.test/hook' });
+  try {
+    const date = '2027-01-01';
+    const win = { play_date: date, instagram: 'event.hero', device_id: 'event-device-01' };
+    const cintia = { ...win, game_id: 'dailycintia', seed: dailySeedFor('dailycintia:', date) };
+    assert.equal((await call('/identity', win))[0], 201);
+    const [status, body] = await call('/win', cintia);
+    assert.equal(status, 201);
+    assert.equal(body.event_cleared, true);
+    assert.deepEqual(body.entries[0].badges, ['cintia-event']);
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(pings.length, 1);
+    assert.equal(pings[0].url, 'https://discord.test/hook');
+    assert.match(pings[0].body.content, /@event\.hero.*2027-01-01/);
+    // A retry is idempotent and does not ping again.
+    assert.equal((await call('/win', cintia))[0], 200);
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(pings.length, 1);
+    // The badge shows in other ROMs' boards, the all-time board and the profile.
+    const gold = { ...win, game_id: 'dailygold', seed: dailySeedFor('dailyoro:', date) };
+    assert.equal((await call('/win', gold))[0], 201);
+    const [, goldBoard] = await call('/ranking?game=dailygold&date=' + date);
+    assert.deepEqual(goldBoard.entries[0].badges, ['cintia-event']);
+    const [, all] = await call('/ranking/all');
+    assert.deepEqual(all.entries[0].badges, ['cintia-event']);
+    const [, player] = await call('/player/event.hero');
+    assert.deepEqual(player.badges, ['cintia-event']);
+    // Renaming keeps the badge (it follows the device).
+    assert.equal((await call('/identity', { ...win, instagram: 'event.renamed' }))[0], 200);
+    const [, renamed] = await call('/player/event.renamed');
+    assert.deepEqual(renamed.badges, ['cintia-event']);
+  } finally {
+    globalThis.Date = RealDate;
+    globalThis.fetch = realFetch;
+    close();
+  }
+});
+
+test('a normal day gives no badge and no ping', async () => {
+  const realFetch = globalThis.fetch;
+  const pings = [];
+  globalThis.fetch = async (url) => { pings.push(url); return new Response(null, { status: 204 }); };
+  const { call, close } = createHarness({ EVENT_WEBHOOK: 'https://discord.test/hook' });
+  try {
+    const date = new Date().toISOString().slice(0, 10);
+    if (isSpecialDay('dailycintia', date)) return; // today happens to be an event day
+    const win = { play_date: date, instagram: 'normal.day', device_id: 'normal-device-01' };
+    assert.equal((await call('/identity', win))[0], 201);
+    const [, body] = await call('/win', { ...win, game_id: 'dailycintia', seed: dailySeedFor('dailycintia:', date) });
+    assert.equal(body.event_cleared, false);
+    assert.deepEqual(body.entries[0].badges, []);
+    assert.equal(pings.length, 0);
+  } finally {
+    globalThis.fetch = realFetch;
     close();
   }
 });
