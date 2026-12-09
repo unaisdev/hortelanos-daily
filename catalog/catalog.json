@@ -75,7 +75,7 @@
       "name": "Daily Cintia",
       "boss": "CINTIA",
       "blurb": "Un combate al d\u00eda contra CINTIA.",
-      "contentVersion": "0.1.0",
+      "contentVersion": "0.1.1",
       "protocolId": "dailymax-conf-v1+status-v1",
       "packPath": "games/dailycintia",
       "menu": {
