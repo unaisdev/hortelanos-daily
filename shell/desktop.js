@@ -93,7 +93,7 @@ export async function onLauncherUpdateProgress(handler) {
 }
 
 export async function checkContentUpdates() {
-  return invoke('check_content_updates', {}, 8000);
+  return invoke('check_content_updates', {}, 25000);
 }
 
 export async function installContentPack(gameId, downloadUrl, expectedSha256 = null) {
