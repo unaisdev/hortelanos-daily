@@ -990,12 +990,18 @@ async function refreshUpdates() {
     changelogBtn.textContent = 'Novedades';
   }
 
-  const [launcher, contents] = await Promise.all([
+  // Independent checks: a failing/slow pack check must never block the launcher self-update
+  // (and vice versa). Each failure just leaves its previous value untouched.
+  const [launcherRes, contentsRes] = await Promise.allSettled([
     checkLauncherUpdate(),
     checkContentUpdates(),
   ]);
-  launcherUpdate = launcher;
-  contentUpdates = contents;
+  if (launcherRes.status === 'fulfilled') launcherUpdate = launcherRes.value;
+  else console.warn('checkLauncherUpdate', launcherRes.reason);
+  if (contentsRes.status === 'fulfilled') contentUpdates = contentsRes.value;
+  else console.warn('checkContentUpdates', contentsRes.reason);
+  const launcher = launcherUpdate;
+  const contents = contentUpdates;
   renderList();
   paintUpdateBar();
   return {
@@ -1061,7 +1067,9 @@ async function syncUpdatesOnOpen() {
   }
 
   // Packs first (they're quick); then the launcher itself, which restarts the app.
-  if (!launcherUpdate?.updateAvailable) return;
+  // If the GitHub API check failed (launcherUpdate unknown) still try: the updater reads
+  // latest.json directly and returns null when already up to date.
+  if (launcherUpdate && !launcherUpdate.updateAvailable) return;
   if (lastFailure) {
     // It already failed once: don't loop installer → failure on every start, let the player choose.
     showUpdateFailure(
