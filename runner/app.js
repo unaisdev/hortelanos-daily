@@ -230,6 +230,8 @@ const cardTrigger = createCardTrigger({
 });
 
 let winSubmitPending = null;
+/** Grabador del historial (se crea en boot); lo usa publishWinIfNeeded para turnos, vivos y equipo. */
+let historyRecorder = null;
 
 /** Publish win to shared ranking (UI lives in the launcher only). */
 async function publishWinIfNeeded(date, won) {
@@ -243,11 +245,19 @@ async function publishWinIfNeeded(date, won) {
   try {
     const handle = await promptInstagramIfNeeded();
     if (!handle || (isExpansionGame(gameId) && date !== today())) return;
+    // Turnos, vivos y equipo (opcionales): si algo falla, la victoria se envía igualmente sin ellos.
+    let extra = {};
+    try {
+      extra = (await historyRecorder?.winData(date)) ?? {};
+    } catch { extra = {}; }
     await submitWin({
       gameId,
       playDate: date,
       seed: dailySeed(date),
       instagram: handle,
+      turns: extra.turns,
+      aliveCount: extra.aliveCount,
+      team: extra.team,
     });
   } catch (err) {
     console.warn('ranking submit failed', err);
@@ -809,7 +819,7 @@ async function boot() {
 
   const diskMirror = await createStatsDiskMirror(manifest.client.statsKey);
   // Historial por día: misma clave base que stats (hortelano:<juego>:history) y mismo espejo.
-  const history = createHistoryRecorder({
+  const history = historyRecorder = createHistoryRecorder({
     manifest,
     getEmulator: () => emu,
     seedFor: (date) => dailySeed(date),

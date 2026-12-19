@@ -241,6 +241,42 @@ export function createHistoryRecorder({
       if (won && end === 'battle' && history.days[date]?.result === 'won' && !history.days[date]?.final) trackFinal(date);
     },
 
+    /**
+     * Datos de la victoria para el ranking: espera (con tope, sin lanzar nunca) a las lecturas en
+     * curso del equipo y del final de esa fecha, y devuelve { team, turns, aliveCount }.
+     * Todo null si el historial está desactivado o el dato no está o no es fiable.
+     */
+    async winData(date, { timeoutMs = 5000 } = {}) {
+      const empty = { team: null, turns: null, aliveCount: null };
+      if (!enabled) return empty;
+      let timer;
+      try {
+        const pending = [date, `final:${date}`].map((k) => capturing.get(k)).filter(Boolean);
+        if (pending.length) {
+          await Promise.race([
+            Promise.allSettled(pending),
+            new Promise((resolve) => { timer = setTimeout(resolve, timeoutMs); }),
+          ]);
+        }
+        const day = loadHistory().days[date];
+        if (!day) return empty;
+        const ids = Array.isArray(day.team) ? day.team.map((m) => m?.id) : [];
+        const team = ids.length === 6 && ids.every((n) => Number.isInteger(n) && n >= 1) ? ids : null;
+        const turns = Number.isInteger(day.final?.turns) ? day.final.turns : null;
+        let aliveCount = null;
+        const hp = day.final?.hp;
+        if (Array.isArray(hp) && hp.length && hp.every((m) => m && Number.isInteger(m.hp))) {
+          aliveCount = hp.filter((m) => m.hp > 0).length;
+        }
+        return { team, turns, aliveCount };
+      } catch (err) {
+        console.warn('Historial: no se pudieron leer los datos de la victoria', err);
+        return empty;
+      } finally {
+        clearTimeout(timer);
+      }
+    },
+
     /** Espera a que terminen las lecturas en curso, sin empezar ninguna (tests y cierre). */
     async idle() {
       while (capturing.size) await Promise.allSettled([...capturing.values()]);

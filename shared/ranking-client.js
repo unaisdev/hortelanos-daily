@@ -264,7 +264,7 @@ export async function setIdentity({ instagram } = {}) {
 /**
  * Submit a win. Soft-fails if API is down — never throws for network.
  */
-export async function submitWin({ gameId, playDate, seed, instagram }) {
+export async function submitWin({ gameId, playDate, seed, instagram, turns, aliveCount, team }) {
   if (!(await rankingEnabled(gameId))) return { ok: false, disabled: true };
 
   const handle = normalizeInstagram(instagram ?? loadInstagram());
@@ -278,6 +278,10 @@ export async function submitWin({ gameId, playDate, seed, instagram }) {
     instagram: handle,
     device_id: deviceId,
   };
+  // Datos opcionales de la victoria: solo si son válidos (el servidor guarda null si no).
+  if (Number.isInteger(turns) && turns >= 1 && turns <= 300) body.turns = turns;
+  if (Number.isInteger(aliveCount) && aliveCount >= 0 && aliveCount <= 6) body.alive_count = aliveCount;
+  if (Array.isArray(team) && team.length === 6 && team.every((n) => Number.isInteger(n) && n >= 1)) body.team = team;
 
   const result = await request('/win', {
     method: 'POST',

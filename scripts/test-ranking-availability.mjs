@@ -119,3 +119,27 @@ test('an unconfirmed health response disables Red too, but never Gold', async (t
   assert.equal(await client.rankingEnabled('dailysteven'), false);
   assert.equal(await client.rankingEnabled('dailygold'), true);
 });
+
+test('submitWin sends turns, alive_count and team only when valid', async (t) => {
+  const mock = fixture(t, goldOnly);
+  const bodies = [];
+  const inner = globalThis.fetch;
+  t.mock.method(globalThis, 'fetch', async (input, options = {}) => {
+    if (new URL(input).pathname === '/win') bodies.push(JSON.parse(options.body));
+    return inner(input, options);
+  });
+  const client = await mock.load();
+  await client.submitWin({ ...win, gameId: 'dailygold' });
+  await client.submitWin({ ...win, gameId: 'dailygold', turns: 12, aliveCount: 0, team: [1, 2, 3, 4, 5, 6] });
+  await client.submitWin({ ...win, gameId: 'dailygold', turns: 0, aliveCount: 7, team: [1, 2, 3, 4, 5] });
+  await client.submitWin({ ...win, gameId: 'dailygold', turns: 301, aliveCount: 1.5, team: [1, 2, 3, 4, 5, 0] });
+  await client.submitWin({ ...win, gameId: 'dailygold', turns: null, aliveCount: null, team: null });
+  assert.equal(bodies.length, 5);
+  for (const k of ['turns', 'alive_count', 'team']) assert.equal(k in bodies[0], false, `sin ${k} por defecto`);
+  assert.equal(bodies[1].turns, 12);
+  assert.equal(bodies[1].alive_count, 0);
+  assert.deepEqual(bodies[1].team, [1, 2, 3, 4, 5, 6]);
+  for (const i of [2, 3, 4]) {
+    for (const k of ['turns', 'alive_count', 'team']) assert.equal(k in bodies[i], false, `body ${i}: sin ${k}`);
+  }
+});
