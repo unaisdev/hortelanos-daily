@@ -98,6 +98,7 @@ let modes = [MODE_DAILY]; // modos que ofrece esta room (resolveModes); con uno 
 let selectedMode = MODE_DAILY;
 let otherModeStarted = false; // en modos distintos de daily: el combate ya se avisó al historial
 let otherModeRecorded = false;
+/** Grabador del historial (se crea en boot); lo usa publishWinIfNeeded para turnos, vivos y equipo. */
 let historyRecorder = null;
 let archiveAvailable = false; // el pack tiene archivo de días pasados (initArchive)
 let simulating = false; // victoria simulada (dev/simulate.js): no publicar en el ranking
@@ -316,8 +317,6 @@ const cardTrigger = createCardTrigger({
 });
 
 let winSubmitPending = null;
-/** Grabador del historial (se crea en boot); lo usa publishWinIfNeeded para turnos, vivos y equipo. */
-let historyRecorder = null;
 
 /** Publish win to shared ranking (UI lives in the launcher only). */
 async function publishWinIfNeeded(date, won) {
